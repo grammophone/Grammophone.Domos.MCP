@@ -11,6 +11,7 @@ It is a stack enhancer for ASP.NET Core Domos applications, in the manner of `Gr
 - `WithDomosTools<T>` registers tool types with the serializer options of the library, which write enumerations as their names.
 - `McpExceptionTranslator` translates a `UserException` thrown by the logic layer to an `McpException`, so that its user-facing message reaches the model as a tool error.
 - `McpDescriptionAttribute` reads the descriptions of tools, parameters and models from resources, keeping them out of the code.
+- `McpUploadTicketService` issues one-time upload URLs, and `IMcpUploadHandler` receives the files uploaded to them with plain HTTP `PUT`, keeping file contents out of the conversation.
 
 ## Documentation
 
@@ -19,6 +20,7 @@ It is a stack enhancer for ASP.NET Core Domos applications, in the manner of `Gr
 - [Writing tools](documentation/writing-tools.md)
 - [Descriptions](documentation/descriptions.md)
 - [Errors](documentation/errors.md)
+- [Uploads](documentation/uploads.md)
 - [Testing](documentation/testing.md)
 
 ## Requirements

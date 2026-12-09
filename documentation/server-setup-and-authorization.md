@@ -38,6 +38,8 @@ The application decides whether to call these methods at all. A typical choice i
 | `ResourceName` | The human-readable name in the protected resource metadata. | none |
 | `AuthorizationServer` | The issuer of the access tokens. | the origin of the request, with a trailing slash |
 | `PolicyName` | The name of the authorization policy of the endpoint. | `DomosMcp` |
+| `UploadPath` | The path of the upload endpoint, see [Uploads](uploads.md). | `/mcp/uploads` |
+| `UploadTicketLifetime` | How long an upload ticket stays valid. | 15 minutes |
 
 ## What Gets Registered
 
@@ -46,6 +48,7 @@ The application decides whether to call these methods at all. A typical choice i
 - **The translation of user exceptions**, see [Errors](errors.md).
 - **The MCP authentication scheme.** It forwards authentication to `AuthenticationScheme`, so the tokens are validated by the application's existing token validation. It handles the challenge: an unauthenticated request gets `401` with `WWW-Authenticate: Bearer resource_metadata="…"`. It also serves the protected resource metadata of RFC 9728 at `/.well-known/oauth-protected-resource`, through which MCP clients find the authorization server.
 - **The authorization policy** of the endpoint: an authenticated user whose token carries `RequiredScope`. Tokens issued to other clients of the application, without that scope, cannot call MCP.
+- **The upload ticket service**, with data protection, an in-memory distributed cache when none is registered, and the HTTP context accessor, see [Uploads](uploads.md).
 
 ## The Authorization Server
 

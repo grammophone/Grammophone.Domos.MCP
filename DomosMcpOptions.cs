@@ -43,6 +43,18 @@ namespace Grammophone.Domos.MCP
 		/// </summary>
 		public string PolicyName { get; set; } = "DomosMcp";
 
+		/// <summary>
+		/// The path under which files are uploaded with tickets, when an upload handler is registered
+		/// via <see cref="DomosMcpExtensions.WithDomosUploadHandler{H}(Microsoft.Extensions.DependencyInjection.IMcpServerBuilder)"/>.
+		/// Default is "/mcp/uploads".
+		/// </summary>
+		public string UploadPath { get; set; } = "/mcp/uploads";
+
+		/// <summary>
+		/// The time an upload ticket stays valid after it is issued. Default is 15 minutes.
+		/// </summary>
+		public TimeSpan UploadTicketLifetime { get; set; } = TimeSpan.FromMinutes(15);
+
 		#endregion
 	}
 }

@@ -1,9 +1,13 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.AspNetCore.Authentication;
@@ -95,6 +99,23 @@ namespace Grammophone.Domos.MCP
 					.RequireAssertion(context => HasScope(context.User, options.RequiredScope)));
 			});
 
+			// Upload tickets: protected by data protection, remembered when redeemed, composed from the current request,
+			// and bound to the handler they are issued for, among those registered via WithDomosUploadHandler.
+			services.AddDataProtection();
+			services.AddDistributedMemoryCache();
+			services.AddHttpContextAccessor();
+
+			var handlerRegistry = new McpUploadHandlerRegistry();
+
+			services.AddSingleton(handlerRegistry);
+
+			services.AddSingleton(serviceProvider => new McpUploadTicketService(
+				serviceProvider.GetRequiredService<IDataProtectionProvider>(),
+				serviceProvider.GetRequiredService<IDistributedCache>(),
+				serviceProvider.GetRequiredService<IHttpContextAccessor>(),
+				serviceProvider.GetRequiredService<IOptions<DomosMcpOptions>>(),
+				handlerRegistry));
+
 			return services.AddMcpServer()
 				.WithHttpTransport(transportOptions => transportOptions.Stateless = true)
 				.AddAuthorizationFilters()
@@ -115,16 +136,57 @@ namespace Grammophone.Domos.MCP
 		}
 
 		/// <summary>
+		/// Register a handler of the files uploaded with tickets issued for it by
+		/// <see cref="McpUploadTicketService.IssueUploadUri{H}(long, long, string)"/>.
+		/// Several handlers can be registered, each receiving only the files of its own tickets.
+		/// <see cref="MapDomosMcp(IEndpointRouteBuilder)"/> maps the upload endpoint under
+		/// <see cref="DomosMcpOptions.UploadPath"/> when at least one handler is registered.
+		/// </summary>
+		/// <typeparam name="H">The type of the handler, created per upload request.</typeparam>
+		/// <param name="builder">The builder of the server.</param>
+		/// <returns>Returns the builder of the server.</returns>
+		/// <exception cref="InvalidOperationException">
+		/// Thrown when the server was not registered via <see cref="AddDomosMcpServer(IServiceCollection, Action{DomosMcpOptions})"/>.
+		/// </exception>
+		public static IMcpServerBuilder WithDomosUploadHandler<H>(this IMcpServerBuilder builder)
+			where H : class, IMcpUploadHandler
+		{
+			if (builder == null) throw new ArgumentNullException(nameof(builder));
+
+			var handlerRegistry = builder.Services
+				.Where(d => d.ServiceType == typeof(McpUploadHandlerRegistry))
+				.Select(d => d.ImplementationInstance)
+				.OfType<McpUploadHandlerRegistry>()
+				.FirstOrDefault()
+				?? throw new InvalidOperationException($"Upload handlers require the server to be registered via {nameof(AddDomosMcpServer)}.");
+
+			handlerRegistry.Register(typeof(H));
+
+			builder.Services.AddScoped<H>();
+
+			return builder;
+		}
+
+		/// <summary>
 		/// Map the endpoint of the MCP server registered by <see cref="AddDomosMcpServer(IServiceCollection, Action{DomosMcpOptions})"/>,
-		/// under its authorization policy.
+		/// under its authorization policy, and, when upload handlers are registered, the anonymous upload endpoint
+		/// accepting HTTP PUT at <see cref="DomosMcpOptions.UploadPath"/>?ticket=…, shared by all of them.
 		/// </summary>
 		/// <param name="endpoints">The endpoint route builder of the application.</param>
-		/// <returns>Returns the convention builder of the endpoint.</returns>
+		/// <returns>Returns the convention builder of the MCP endpoint.</returns>
 		public static IEndpointConventionBuilder MapDomosMcp(this IEndpointRouteBuilder endpoints)
 		{
 			if (endpoints == null) throw new ArgumentNullException(nameof(endpoints));
 
 			var options = endpoints.ServiceProvider.GetRequiredService<IOptions<DomosMcpOptions>>().Value;
+
+			var handlerRegistry = endpoints.ServiceProvider.GetRequiredService<McpUploadHandlerRegistry>();
+
+			if (!handlerRegistry.IsEmpty)
+			{
+				// The ticket is the only credential of an upload, so the endpoint is anonymous.
+				endpoints.MapPut(options.UploadPath, McpUploadEndpoint.HandleAsync).AllowAnonymous();
+			}
 
 			return endpoints.MapMcp(options.EndpointPath).RequireAuthorization(options.PolicyName);
 		}
