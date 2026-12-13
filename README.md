@@ -21,6 +21,7 @@ It is a stack enhancer for ASP.NET Core Domos applications, in the manner of `Gr
 - [Descriptions](documentation/descriptions.md)
 - [Errors](documentation/errors.md)
 - [Uploads](documentation/uploads.md)
+- [Skills](documentation/skills.md)
 - [Testing](documentation/testing.md)
 
 ## Requirements

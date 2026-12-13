@@ -1,6 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -12,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.AspNetCore.Authentication;
 using ModelContextProtocol.Authentication;
+using ModelContextProtocol.Extensions.Skills;
 
 namespace Grammophone.Domos.MCP
 {
@@ -165,6 +170,67 @@ namespace Grammophone.Domos.MCP
 			builder.Services.AddScoped<H>();
 
 			return builder;
+		}
+
+		/// <summary>
+		/// Serve an Agent Skill through the MCP Skills extension (SEP-2640), from text files embedded in an assembly.
+		/// Hosts supporting the extension offer the skill to their model without any installation by the user.
+		/// </summary>
+		/// <param name="builder">The builder of the server.</param>
+		/// <param name="assembly">The assembly containing the files of the skill as embedded resources.</param>
+		/// <param name="resourceDirectory">
+		/// The common prefix of the logical names of the embedded resources, such as "skills/release-planning".
+		/// The rest of each name is the path of the file in the skill, using '/' as the separator.
+		/// Exactly one file must be SKILL.md, whose frontmatter name must equal the last segment of the prefix.
+		/// </param>
+		/// <returns>Returns the builder of the server.</returns>
+		/// <remarks>
+		/// <para>
+		/// Give the embedded resources logical names with '/' separators via the LogicalName metadata in the project file,
+		/// because default manifest resource names flatten directories into dots.
+		/// The files are read once, as UTF-8 text, and served together with the SHA-256 manifest the extension requires.
+		/// A byte order mark is dropped, as the frontmatter must start the file.
+		/// </para>
+		/// <para>
+		/// The skill and its files are served behind the same authorization as the tools.
+		/// The SDK's Skills APIs are experimental, under the diagnostic MCPEXP005.
+		/// </para>
+		/// </remarks>
+		/// <exception cref="InvalidOperationException">
+		/// Thrown when no embedded resource of <paramref name="assembly"/> is under <paramref name="resourceDirectory"/>.
+		/// </exception>
+		/// <exception cref="ArgumentException">
+		/// Thrown by the SDK when the files do not form a valid skill, for example when SKILL.md is missing
+		/// or its frontmatter is malformed.
+		/// </exception>
+		public static IMcpServerBuilder WithDomosSkillFromResources(this IMcpServerBuilder builder, Assembly assembly, string resourceDirectory)
+		{
+			if (builder == null) throw new ArgumentNullException(nameof(builder));
+			if (assembly == null) throw new ArgumentNullException(nameof(assembly));
+			if (String.IsNullOrWhiteSpace(resourceDirectory)) throw new ArgumentException("The resource directory is required.", nameof(resourceDirectory));
+
+			string prefix = resourceDirectory.TrimEnd('/') + "/";
+
+#pragma warning disable MCPEXP005 // The Skills extension APIs are experimental.
+
+			var files = new List<McpServerSkillFile>();
+
+			foreach (string resourceName in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)))
+			{
+				using var stream = assembly.GetManifestResourceStream(resourceName)!;
+				using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+
+				files.Add(McpServerSkillFile.FromText(resourceName.Substring(prefix.Length), reader.ReadToEnd(), null));
+			}
+
+			if (files.Count == 0)
+				throw new InvalidOperationException($"The assembly {assembly.GetName().Name} has no embedded resources under '{prefix}'.");
+
+			var package = McpServerSkillPackage.Create(files, null);
+
+			return builder.WithSkillPackages(new[] { package });
+
+#pragma warning restore MCPEXP005
 		}
 
 		/// <summary>

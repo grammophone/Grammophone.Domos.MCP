@@ -29,6 +29,7 @@ The tools obtain a `RecordLabelCatalogManager` from the `MusicSession` for the c
 - Conventions and helpers for tool types, see [Writing tools](writing-tools.md).
 - Descriptions from resources, see [Descriptions](descriptions.md).
 - Translation of user exceptions, see [Errors](errors.md).
+- Serving skills, which tell models how to perform whole tasks with the tools, see [Skills](skills.md).
 
 ## What Stays In The Application
 
