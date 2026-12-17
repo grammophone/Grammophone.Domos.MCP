@@ -12,6 +12,7 @@ It is a stack enhancer for ASP.NET Core Domos applications, in the manner of `Gr
 - `McpExceptionTranslator` translates a `UserException` thrown by the logic layer to an `McpException`, so that its user-facing message reaches the model as a tool error.
 - `McpDescriptionAttribute` reads the descriptions of tools, parameters and models from resources, keeping them out of the code.
 - `McpUploadTicketService` issues one-time upload URLs, and `IMcpUploadHandler` receives the files uploaded to them with plain HTTP `PUT`, keeping file contents out of the conversation.
+- `McpToolFunctions` turns the same tool types into `AIFunction`s, for a model driven in-process through an `IChatClient`.
 
 ## Documentation
 
@@ -22,6 +23,7 @@ It is a stack enhancer for ASP.NET Core Domos applications, in the manner of `Gr
 - [Errors](documentation/errors.md)
 - [Uploads](documentation/uploads.md)
 - [Skills](documentation/skills.md)
+- [In-process tools](documentation/in-process-tools.md)
 - [Testing](documentation/testing.md)
 
 ## Requirements

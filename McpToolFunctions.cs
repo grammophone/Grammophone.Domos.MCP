@@ -1,0 +1,123 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Grammophone.Domos.Logic;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace Grammophone.Domos.MCP
+{
+	/// <summary>
+	/// Exposes the methods of an MCP tool type as <see cref="AIFunction"/>s,
+	/// for an AI model driven in-process through an <see cref="IChatClient"/> rather than over MCP.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The functions are the same tools that MCP clients see: same names, same descriptions,
+	/// since <see cref="McpDescriptionAttribute"/> is a <see cref="System.ComponentModel.DescriptionAttribute"/>,
+	/// and the same serialization, via <see cref="McpSerialization.ToolSerializerOptions"/>.
+	/// </para>
+	/// <para>
+	/// The tool type is instantiated from the given service provider, which should be the one of the request,
+	/// so that the tools act on behalf of the user of the request.
+	/// Create the functions per request and pass them in <see cref="ChatOptions.Tools"/>.
+	/// </para>
+	/// <para>
+	/// Errors are reported to the model as they are over MCP, see <see cref="McpExceptionTranslator"/>:
+	/// the message of a <see cref="UserException"/> or an <see cref="McpException"/> is returned to the model
+	/// as the result of the call, while any other exception propagates,
+	/// and function invocation reports only a generic failure to the model.
+	/// </para>
+	/// </remarks>
+	public static class McpToolFunctions
+	{
+		#region Public methods
+
+		/// <summary>
+		/// Create the functions of the tool methods of a tool type.
+		/// </summary>
+		/// <typeparam name="T">
+		/// The tool type, marked with <see cref="McpServerToolTypeAttribute"/>,
+		/// whose tool methods are marked with <see cref="McpServerToolAttribute"/>.
+		/// </typeparam>
+		/// <param name="serviceProvider">The service provider of the request, for creating the tool type.</param>
+		/// <returns>Returns one function per tool method, ordered by name.</returns>
+		public static IReadOnlyList<AIFunction> Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
+			IServiceProvider serviceProvider)
+			where T : class
+		{
+			if (serviceProvider == null) throw new ArgumentNullException(nameof(serviceProvider));
+
+			var target = ActivatorUtilities.CreateInstance<T>(serviceProvider);
+
+			var functions = new List<AIFunction>();
+
+			var methods = typeof(T).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+
+			foreach (var method in methods)
+			{
+				var toolAttribute = method.GetCustomAttribute<McpServerToolAttribute>();
+
+				if (toolAttribute == null) continue;
+
+				var function = AIFunctionFactory.Create(
+					method,
+					method.IsStatic ? null : target,
+					new AIFunctionFactoryOptions
+					{
+						Name = toolAttribute.Name ?? method.Name,
+						SerializerOptions = McpSerialization.ToolSerializerOptions
+					});
+
+				functions.Add(new UserErrorFunction(function));
+			}
+
+			// A stable order keeps the tool definitions byte-identical across requests, as prompt caching needs.
+			functions.Sort((x, y) => String.CompareOrdinal(x.Name, y.Name));
+
+			return functions;
+		}
+
+		#endregion
+
+		#region Private classes
+
+		/// <summary>
+		/// Returns the messages meant for the user or the model as call results, as the MCP server does.
+		/// </summary>
+		private sealed class UserErrorFunction : DelegatingAIFunction
+		{
+			public UserErrorFunction(AIFunction innerFunction)
+				: base(innerFunction)
+			{
+			}
+
+			protected override async ValueTask<object?> InvokeCoreAsync(
+				AIFunctionArguments arguments,
+				CancellationToken cancellationToken)
+			{
+				try
+				{
+					return await base.InvokeCoreAsync(arguments, cancellationToken);
+				}
+				catch (UserException exception)
+				{
+					return DescribeError(exception.Message);
+				}
+				catch (McpException exception)
+				{
+					return DescribeError(exception.Message);
+				}
+			}
+
+			private string DescribeError(string message) => $"An error occurred invoking '{this.Name}': {message}";
+		}
+
+		#endregion
+	}
+}

@@ -30,6 +30,7 @@ The tools obtain a `RecordLabelCatalogManager` from the `MusicSession` for the c
 - Descriptions from resources, see [Descriptions](descriptions.md).
 - Translation of user exceptions, see [Errors](errors.md).
 - Serving skills, which tell models how to perform whole tasks with the tools, see [Skills](skills.md).
+- Use of the same tools by a model driven in-process through an `IChatClient`, see [In-process tools](in-process-tools.md).
 
 ## What Stays In The Application
 
