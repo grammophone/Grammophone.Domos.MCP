@@ -23,6 +23,11 @@ namespace Grammophone.Domos.MCP
 	/// and the same serialization, via <see cref="McpSerialization.ToolSerializerOptions"/>.
 	/// </para>
 	/// <para>
+	/// The schema of the results is not part of the tool definitions sent to most models, unlike over MCP,
+	/// so the properties of the results are appended to the description of each tool.
+	/// When several tools of a type return the same, the first one by name describes it and the others refer to it.
+	/// </para>
+	/// <para>
 	/// The tool type is instantiated from the given service provider, which should be the one of the request,
 	/// so that the tools act on behalf of the user of the request.
 	/// Create the functions per request and pass them in <see cref="ChatOptions.Tools"/>.
@@ -69,7 +74,7 @@ namespace Grammophone.Domos.MCP
 
 				if (queryableFunction != null)
 				{
-					functions.Add(new UserErrorFunction(queryableFunction));
+					functions.Add(queryableFunction);
 
 					continue;
 				}
@@ -83,13 +88,41 @@ namespace Grammophone.Domos.MCP
 						SerializerOptions = McpSerialization.ToolSerializerOptions
 					});
 
-				functions.Add(new UserErrorFunction(function));
+				functions.Add(function);
 			}
 
 			// A stable order keeps the tool definitions byte-identical across requests, as prompt caching needs.
 			functions.Sort((x, y) => String.CompareOrdinal(x.Name, y.Name));
 
-			return functions;
+			var toolNamesByResultDescription = new Dictionary<string, string>();
+
+			return functions.ConvertAll<AIFunction>(f => new ToolFunction(f, GetDescription(f, toolNamesByResultDescription)));
+		}
+
+		#endregion
+
+		#region Private methods
+
+		/// <summary>
+		/// Get the description of a tool, followed by the description of its results.
+		/// </summary>
+		/// <param name="function">The function of the tool.</param>
+		/// <param name="toolNamesByResultDescription">The names of the tools whose results are described so far, updated by this method.</param>
+		private static string GetDescription(AIFunction function, Dictionary<string, string> toolNamesByResultDescription)
+		{
+			// The properties of the items of a query are already in the description of its filter.
+			bool includeNestedProperties = function is not McpQueryableFunction;
+
+			string? resultDescription = McpResultDescriber.TryDescribe(function.ReturnJsonSchema, includeNestedProperties);
+
+			if (resultDescription == null) return function.Description;
+
+			if (toolNamesByResultDescription.TryGetValue(resultDescription, out string? toolName))
+				return $"{function.Description}\n\nReturns the same properties as {toolName}.";
+
+			toolNamesByResultDescription.Add(resultDescription, function.Name);
+
+			return $"{function.Description}\n\nReturns:{resultDescription}";
 		}
 
 		#endregion
@@ -97,14 +130,18 @@ namespace Grammophone.Domos.MCP
 		#region Private classes
 
 		/// <summary>
-		/// Returns the messages meant for the user or the model as call results, as the MCP server does.
+		/// Describes the results along with the tool, and returns the messages meant for the user or the model
+		/// as call results, as the MCP server does.
 		/// </summary>
-		private sealed class UserErrorFunction : DelegatingAIFunction
+		private sealed class ToolFunction : DelegatingAIFunction
 		{
-			public UserErrorFunction(AIFunction innerFunction)
+			public ToolFunction(AIFunction innerFunction, string description)
 				: base(innerFunction)
 			{
+				this.Description = description;
 			}
+
+			public override string Description { get; }
 
 			protected override async ValueTask<object?> InvokeCoreAsync(
 				AIFunctionArguments arguments,
