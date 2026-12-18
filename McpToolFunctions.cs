@@ -65,6 +65,15 @@ namespace Grammophone.Domos.MCP
 
 				if (toolAttribute == null) continue;
 
+				var queryableFunction = McpQueryableFunction.TryCreate(method, _ => target);
+
+				if (queryableFunction != null)
+				{
+					functions.Add(new UserErrorFunction(queryableFunction));
+
+					continue;
+				}
+
 				var function = AIFunctionFactory.Create(
 					method,
 					method.IsStatic ? null : target,

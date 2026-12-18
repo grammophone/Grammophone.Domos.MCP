@@ -10,6 +10,7 @@ It is a stack enhancer for ASP.NET Core Domos applications, in the manner of `Gr
 - `MapDomosMcp` maps the MCP endpoint under the authorization policy of the server.
 - `WithDomosTools<T>` registers tool types with the serializer options of the library, which write enumerations as their names.
 - `McpExceptionTranslator` translates a `UserException` thrown by the logic layer to an `McpException`, so that its user-facing message reaches the model as a tool error.
+- `McpQueryableAttribute` lets a tool return an `IQueryable`, which the model filters, orders and pages in the OData syntax, translated to SQL.
 - `McpDescriptionAttribute` reads the descriptions of tools, parameters and models from resources, keeping them out of the code.
 - `McpUploadTicketService` issues one-time upload URLs, and `IMcpUploadHandler` receives the files uploaded to them with plain HTTP `PUT`, keeping file contents out of the conversation.
 - `McpToolFunctions` turns the same tool types into `AIFunction`s, for a model driven in-process through an `IChatClient`.

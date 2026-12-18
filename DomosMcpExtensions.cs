@@ -11,12 +11,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.AspNetCore.Authentication;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Extensions.Skills;
+using ModelContextProtocol.Server;
 
 namespace Grammophone.Domos.MCP
 {
@@ -133,11 +135,28 @@ namespace Grammophone.Domos.MCP
 		/// <typeparam name="T">The tool type, marked with <see cref="ModelContextProtocol.Server.McpServerToolTypeAttribute"/>.</typeparam>
 		/// <param name="builder">The builder of the server.</param>
 		/// <returns>Returns the builder of the server.</returns>
+		/// <remarks>
+		/// Tool methods marked with <see cref="McpQueryableAttribute"/> gain the parameters shaping their query.
+		/// </remarks>
 		public static IMcpServerBuilder WithDomosTools<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(this IMcpServerBuilder builder)
 		{
 			if (builder == null) throw new ArgumentNullException(nameof(builder));
 
-			return builder.WithTools<T>(McpSerialization.ToolSerializerOptions);
+			var methods = typeof(T)
+				.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance)
+				.Where(m => m.IsDefined(typeof(McpServerToolAttribute)))
+				.ToArray();
+
+			if (!methods.Any(m => m.IsDefined(typeof(McpQueryableAttribute))))
+				return builder.WithTools<T>(McpSerialization.ToolSerializerOptions);
+
+			// The SDK registers all the tool methods of a type or none, so register them one by one, as it does.
+			foreach (var method in methods)
+			{
+				builder.Services.AddSingleton(serviceProvider => CreateTool(typeof(T), method, serviceProvider));
+			}
+
+			return builder;
 		}
 
 		/// <summary>
@@ -260,6 +279,53 @@ namespace Grammophone.Domos.MCP
 		#endregion
 
 		#region Private methods
+
+		/// <summary>
+		/// Create the tool of a method, shaping its query if it is marked with <see cref="McpQueryableAttribute"/>.
+		/// </summary>
+		private static McpServerTool CreateTool(
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type toolType,
+			MethodInfo method,
+			IServiceProvider serviceProvider)
+		{
+			var options = new McpServerToolCreateOptions
+			{
+				Services = serviceProvider,
+				SerializerOptions = McpSerialization.ToolSerializerOptions
+			};
+
+			var queryableFunction = McpQueryableFunction.TryCreate(
+				method,
+				arguments => ActivatorUtilities.CreateInstance(arguments.Services!, toolType));
+
+			if (queryableFunction == null)
+			{
+				return method.IsStatic
+					? McpServerTool.Create(method, target: null, options)
+					: McpServerTool.Create(method, request => ActivatorUtilities.CreateInstance(request.Services!, toolType), options);
+			}
+
+			// The SDK reads the attributes only of tools created from methods.
+			var toolAttribute = method.GetCustomAttribute<McpServerToolAttribute>()!;
+
+			options.Title = toolAttribute.Title;
+			options.ReadOnly = toolAttribute.ReadOnly;
+			options.Destructive = toolAttribute.Destructive;
+			options.Idempotent = toolAttribute.Idempotent;
+			options.OpenWorld = toolAttribute.OpenWorld;
+			options.UseStructuredContent = toolAttribute.UseStructuredContent;
+
+			if (toolAttribute.UseStructuredContent) options.OutputSchema = queryableFunction.ReturnJsonSchema;
+
+			// Includes any AuthorizeAttribute, which the authorization filters enforce.
+			options.Metadata = toolType.GetCustomAttributes()
+				.Concat(method.GetCustomAttributes())
+				.Cast<object>()
+				.Prepend(method)
+				.ToArray();
+
+			return McpServerTool.Create((AIFunction)queryableFunction, options);
+		}
 
 		/// <summary>
 		/// Returns true when the principal carries a scope, either in a space-separated "scope" claim

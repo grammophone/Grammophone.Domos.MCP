@@ -7,6 +7,7 @@ The same tool types can serve a language model that the application drives itsel
 - **Names** come from `[McpServerTool(Name = ...)]`, so the model sees the same tool names as over MCP.
 - **Descriptions** come from the `McpDescription` attributes of the methods and their parameters, because `McpDescriptionAttribute` is a `DescriptionAttribute`, which `AIFunctionFactory` reads.
 - **Serialization** uses `McpSerialization.ToolSerializerOptions`, writing enumerations as their names.
+- **Queryable tools**, marked with `[McpQueryable]`, have the same added parameters and return the same pages as over MCP, see [Writing tools](writing-tools.md#queryable-tools).
 - **Errors** reach the model as they do over MCP, see [Errors](errors.md): the message of a `UserException` or an `McpException` becomes the result of the call, in the SDK's wording, "An error occurred invoking '…': …". Any other exception propagates, and function invocation reports only a generic failure to the model.
 
 ## Per Request
